@@ -1,0 +1,1911 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GHOST — инициализация...</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Unbounded:wght@300;700;900&display=swap');
+
+    :root {
+      --bg: #020305;
+      --surface: #080c12;
+      --border: #0f1923;
+      --accent: #00ff88;
+      --accent2: #00cc6a;
+      --red: #ff2d55;
+      --blue: #00aaff;
+      --yellow: #ffd60a;
+      --text: #c8d8e8;
+      --muted: #3a4a5a;
+      --mono: 'Share Tech Mono', monospace;
+      --display: 'Unbounded', sans-serif;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      min-height: 100vh;
+      overflow: hidden;
+      position: relative;
+      cursor: default;
+    }
+
+    /* Scanlines */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.06) 2px, rgba(0,0,0,0.06) 4px);
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* Vignette */
+    body::after {
+      content: '';
+      position: fixed; inset: 0;
+      background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.7) 100%);
+      pointer-events: none;
+      z-index: 9997;
+    }
+
+    #game-container {
+      position: relative; z-index: 10;
+      width: 100vw; height: 100vh;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+    }
+
+    /* ── SCREENS ── */
+    .screen {
+      display: none; flex-direction: column;
+      align-items: center; justify-content: center;
+      width: 100%; height: 100%;
+      padding: 2rem; text-align: center;
+      animation: fadeIn 0.5s ease;
+    }
+    .screen.active { display: flex; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── HUD ── */
+    #hud {
+      position: fixed; top: 0; left: 0; right: 0;
+      display: none;
+      justify-content: space-between; align-items: center;
+      padding: 0.7rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(2,3,5,0.95);
+      backdrop-filter: blur(12px);
+      z-index: 200;
+      font-size: 0.7rem; letter-spacing: 0.12em;
+    }
+    #hud-left { color: var(--accent); font-family: var(--display); font-size: 0.72rem; }
+    #hud-center { color: var(--yellow); max-width: 340px; text-align: center; transition: 0.3s; font-size: 0.72rem; }
+    #hud-right { color: var(--muted); }
+
+    /* progress bar */
+    #progress-bar-wrap {
+      position: fixed; top: 36px; left: 0; right: 0;
+      height: 2px; background: var(--border); z-index: 201;
+      display: none;
+    }
+    #progress-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent2), var(--accent));
+      transition: width 0.6s ease;
+      width: 0%;
+    }
+
+    /* ── COMMON COMPONENTS ── */
+    .hack-title {
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: clamp(1.4rem, 3.5vw, 2.2rem);
+      color: var(--accent);
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+    .hack-subtitle {
+      font-size: 0.78rem;
+      color: var(--muted);
+      max-width: 500px;
+      line-height: 2;
+      letter-spacing: 0.05em;
+    }
+    .lore-text {
+      font-size: 0.82rem;
+      color: #4a7a9b;
+      max-width: 460px;
+      line-height: 1.9;
+      border-left: 2px solid var(--border);
+      padding-left: 1rem;
+      text-align: left;
+    }
+    .lore-text em { color: var(--yellow); font-style: normal; }
+
+    .code-input {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-family: var(--mono);
+      font-size: 1.3rem;
+      letter-spacing: 0.25em;
+      padding: 0.8rem 1.5rem;
+      text-align: center;
+      width: 260px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      caret-color: var(--accent);
+    }
+    .code-input:focus { border-color: var(--accent2); box-shadow: 0 0 0 1px rgba(0,255,136,0.2); }
+    .code-input.wrong { border-color: var(--red); animation: shake 0.35s ease; }
+    .code-input.correct { border-color: var(--accent); box-shadow: 0 0 24px rgba(0,255,136,0.25); }
+    @keyframes shake {
+      0%,100% { transform: translateX(0); }
+      25%,75%  { transform: translateX(-5px); }
+      50%      { transform: translateX(5px); }
+    }
+
+    .btn-primary {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      background: transparent;
+      border: 1px solid var(--accent2);
+      color: var(--accent);
+      padding: 0.65rem 2rem;
+      cursor: pointer;
+      transition: all 0.2s;
+      position: relative; overflow: hidden;
+    }
+    .btn-primary::before {
+      content: ''; position: absolute; inset: 0;
+      background: rgba(0,255,136,0.07);
+      transform: scaleX(0); transform-origin: left;
+      transition: transform 0.2s;
+    }
+    .btn-primary:hover { color: #fff; border-color: var(--accent); }
+    .btn-primary:hover::before { transform: scaleX(1); }
+
+    .btn-large {
+      font-family: var(--display);
+      font-weight: 700; font-size: 0.88rem;
+      letter-spacing: 0.15em; text-transform: uppercase;
+      border: 2px solid var(--accent2);
+      background: transparent; color: var(--accent);
+      padding: 1rem 3.5rem; cursor: pointer;
+      transition: all 0.2s; overflow: hidden; position: relative;
+    }
+    .btn-large::before {
+      content: ''; position: absolute; inset: 0;
+      background: var(--accent2);
+      transform: translateY(100%); transition: transform 0.25s ease; z-index: -1;
+    }
+    .btn-large:hover { color: #000; }
+    .btn-large:hover::before { transform: translateY(0); }
+
+    .err-msg { font-size: 0.72rem; color: var(--red); height: 1rem; letter-spacing: 0.08em; }
+    .answer-col { display: flex; flex-direction: column; align-items: center; gap: 0.8rem; }
+
+    /* ── INTRO ── */
+    #intro-screen { gap: 1.8rem; }
+    .ghost-logo {
+      font-family: var(--display); font-weight: 900;
+      font-size: clamp(3.5rem, 12vw, 8rem);
+      letter-spacing: -0.03em;
+      color: var(--accent);
+      text-shadow: 0 0 40px rgba(0,255,136,0.4), 0 0 80px rgba(0,255,136,0.15);
+      position: relative;
+    }
+    .ghost-logo::after {
+      content: 'GHOST';
+      position: absolute; left: 3px; top: 3px;
+      color: var(--red); opacity: 0;
+      animation: logoGlitch 5s infinite;
+      text-shadow: none;
+    }
+    @keyframes logoGlitch {
+      0%,92%,100% { opacity: 0; }
+      93%,95% { opacity: 0.6; transform: translateX(-4px) skewX(-5deg); }
+      94%,96% { opacity: 0.3; transform: translateX(4px); }
+    }
+    .mission-brief {
+      border: 1px solid var(--border);
+      background: rgba(0,255,136,0.03);
+      padding: 1.2rem 1.8rem;
+      max-width: 540px;
+      position: relative;
+    }
+    .mission-brief::before {
+      content: 'БРИФИНГ МИССИИ';
+      position: absolute; top: -0.6rem; left: 1rem;
+      background: var(--bg); padding: 0 0.5rem;
+      font-size: 0.65rem; color: var(--accent2); letter-spacing: 0.25em;
+    }
+    .mission-brief p { font-size: 0.8rem; line-height: 2; color: #5a8a6a; }
+    .mission-brief strong { color: var(--accent); }
+
+    /* ── LEVEL 6: Konami ── */
+    .key-display {
+      display: flex; gap: 0.5rem; flex-wrap: wrap;
+      justify-content: center; max-width: 400px;
+    }
+    .key {
+      border: 1px solid var(--border);
+      padding: 0.4rem 0.7rem;
+      font-size: 0.75rem;
+      color: var(--muted);
+      background: var(--surface);
+      transition: all 0.15s;
+      min-width: 36px; text-align: center;
+    }
+    .key.done { border-color: var(--accent); color: var(--accent); background: rgba(0,255,136,0.08); }
+    .key.active { border-color: var(--yellow); color: var(--yellow); transform: scale(1.1); }
+    .key.wrong-key { border-color: var(--red); color: var(--red); animation: shake 0.3s ease; }
+
+    /* ── LEVEL 7: Mouse draw ── */
+    #draw-canvas {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      cursor: crosshair;
+      display: block;
+    }
+    .shape-hint {
+      font-size: 4rem; line-height: 1;
+      filter: drop-shadow(0 0 12px var(--accent));
+    }
+
+    /* ── LEVEL 8: Idle ── */
+    .idle-bar-wrap {
+      width: 320px; height: 6px;
+      background: var(--border); position: relative;
+    }
+    #idle-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent2), var(--accent));
+      width: 0%; transition: width 0.1s linear;
+    }
+    .idle-timer { font-size: 2.5rem; font-family: var(--display); font-weight: 900; color: var(--accent2); }
+    #idle-msg { font-size: 0.75rem; color: var(--muted); letter-spacing: 0.1em; height: 1rem; }
+
+    /* ── LEVEL 9: Favicon morse ── */
+    .morse-display {
+      font-size: 1.6rem;
+      letter-spacing: 0.3em;
+      color: var(--accent);
+      font-family: var(--mono);
+      min-height: 2.5rem;
+    }
+    .morse-legend {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      gap: 0.3rem; max-width: 380px;
+      font-size: 0.68rem; color: var(--muted);
+    }
+    .morse-legend span { border: 1px solid var(--border); padding: 0.25rem 0.4rem; text-align: center; }
+    .morse-legend span em { color: var(--accent); font-style: normal; }
+
+    /* ── LEVEL 10: Final sequence ── */
+    .seq-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 64px);
+      gap: 8px;
+    }
+    .seq-cell {
+      width: 64px; height: 64px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.2rem; cursor: pointer;
+      transition: all 0.15s; user-select: none;
+      font-family: var(--mono);
+    }
+    .seq-cell:hover { border-color: var(--accent2); background: rgba(0,255,136,0.05); }
+    .seq-cell.highlighted { border-color: var(--accent); background: rgba(0,255,136,0.15); color: var(--accent); }
+    .seq-cell.selected { border-color: var(--blue); background: rgba(0,170,255,0.1); color: var(--blue); }
+    .seq-cell.correct-sel { border-color: var(--accent); background: rgba(0,255,136,0.2); }
+    .seq-cell.wrong-sel { border-color: var(--red); background: rgba(255,45,85,0.1); animation: shake 0.3s ease; }
+    .seq-instruction { font-size: 0.78rem; color: var(--muted); letter-spacing: 0.1em; }
+
+    /* ── FAKE NOTIFICATION ── */
+    #fake-notif {
+      position: fixed; top: 48px; right: 16px;
+      background: #0e1420; border: 1px solid #1a2535;
+      border-radius: 6px; padding: 1rem 1.2rem;
+      width: 300px; z-index: 8000;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.7);
+      display: none; animation: notifIn 0.35s ease;
+    }
+    @keyframes notifIn {
+      from { transform: translateX(110%); opacity: 0; }
+      to   { transform: translateX(0); opacity: 1; }
+    }
+    #fake-notif .n-row { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }
+    #fake-notif .n-icon { width: 18px; height: 18px; border-radius: 3px; background: var(--accent2); display: flex; align-items: center; justify-content: center; font-size: 0.6rem; color: #000; }
+    #fake-notif .n-app { font-size: 0.65rem; color: var(--muted); letter-spacing: 0.1em; }
+    #fake-notif .n-title { font-size: 0.82rem; color: var(--text); font-weight: bold; margin-bottom: 0.25rem; }
+    #fake-notif .n-body { font-size: 0.76rem; color: var(--muted); line-height: 1.6; }
+    #fake-notif .n-body span { color: var(--accent); font-weight: bold; }
+    #fake-notif .n-close { position: absolute; top: 0.4rem; right: 0.7rem; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 1rem; }
+
+    /* ── CTX MENU ── */
+    #ctx-menu {
+      position: fixed; background: #0e1420;
+      border: 1px solid var(--border);
+      min-width: 210px; z-index: 7000;
+      display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+    }
+    .ctx-item { padding: 0.55rem 1.1rem; font-size: 0.78rem; cursor: pointer; transition: background 0.12s; display: flex; align-items: center; gap: 0.6rem; }
+    .ctx-item:hover { background: rgba(0,255,136,0.07); color: var(--accent); }
+    .ctx-secret { color: var(--accent) !important; }
+    .ctx-div { height: 1px; background: var(--border); margin: 0.2rem 0; }
+
+    /* ── TERMINAL ── */
+    .terminal {
+      background: #010409; border: 1px solid var(--border);
+      width: min(580px, 92vw); font-family: var(--mono); font-size: 0.78rem;
+    }
+    .t-bar { background: var(--surface); padding: 0.45rem 1rem; display: flex; align-items: center; gap: 0.4rem; border-bottom: 1px solid var(--border); }
+    .td { width: 9px; height: 9px; border-radius: 50%; }
+    .td-r { background: #ff5f56; } .td-y { background: #ffbd2e; } .td-g { background: #27c93f; }
+    .t-title { font-size: 0.65rem; color: var(--muted); margin-left: auto; letter-spacing: 0.1em; }
+    .t-body { padding: 0.8rem 1rem; min-height: 160px; max-height: 220px; overflow-y: auto; }
+    .t-line { margin: 0.15rem 0; }
+    .t-line .tp { color: var(--accent2); } .t-line .to { color: var(--accent); } .t-line .te { color: var(--red); } .t-line .tw { color: var(--yellow); }
+    .t-input-row { display: flex; align-items: center; gap: 0.5rem; padding: 0 1rem 0.8rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+    .t-input-row span { color: var(--accent2); }
+    .t-inp { flex: 1; background: none; border: none; color: var(--text); font-family: var(--mono); font-size: 0.78rem; outline: none; caret-color: var(--accent); }
+
+    /* ── WIN ── */
+    #win-screen { gap: 1.5rem; }
+    .win-logo {
+      font-family: var(--display); font-weight: 900;
+      font-size: clamp(2rem, 7vw, 5rem);
+      color: var(--accent);
+      text-shadow: 0 0 60px rgba(0,255,136,0.5);
+      animation: winPulse 2s ease-in-out infinite alternate;
+    }
+    @keyframes winPulse {
+      from { text-shadow: 0 0 20px rgba(0,255,136,0.3); }
+      to   { text-shadow: 0 0 80px rgba(0,255,136,0.7); }
+    }
+    .win-stats { display: flex; gap: 2rem; }
+    .win-stat { text-align: center; }
+    .win-stat-val { font-family: var(--display); font-weight: 900; font-size: 2rem; color: var(--accent); }
+    .win-stat-label { font-size: 0.65rem; color: var(--muted); letter-spacing: 0.2em; margin-top: 0.2rem; }
+
+    /* ── ESCAPE BTN ── */
+    #escape-btn {
+      font-family: var(--mono); font-size: 0.9rem; letter-spacing: 0.1em;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text); padding: 0.9rem 2.2rem; cursor: pointer;
+      position: absolute; transition: none; user-select: none;
+    }
+    .catch-num { font-family: var(--display); font-weight: 900; font-size: 3.5rem; color: var(--accent); }
+    .catch-lbl { font-size: 0.65rem; color: var(--muted); letter-spacing: 0.25em; }
+
+    /* ── GLITCH OVERLAY ── */
+    #glitch-ovl {
+      position: fixed; inset: 0;
+      background: var(--accent); z-index: 9990;
+      pointer-events: none; opacity: 0;
+    }
+
+    /* ── CURSOR TRAIL ── */
+    .ct {
+      position: fixed; width: 3px; height: 3px;
+      border-radius: 50%; background: var(--accent);
+      pointer-events: none; z-index: 9996; transition: opacity 0.4s;
+    }
+
+    /* ── DEATH SCREEN ── */
+    #death-screen { gap: 1.5rem; }
+    .death-logo {
+      font-family: var(--display); font-weight: 900;
+      font-size: clamp(2.5rem, 8vw, 5rem);
+      color: var(--red);
+      text-shadow: 0 0 40px rgba(255,45,85,0.6);
+      animation: deathPulse 1.5s ease-in-out infinite alternate;
+      letter-spacing: -0.02em;
+    }
+    @keyframes deathPulse {
+      from { text-shadow: 0 0 20px rgba(255,45,85,0.3); opacity: 0.85; }
+      to   { text-shadow: 0 0 60px rgba(255,45,85,0.9); opacity: 1; }
+    }
+    .death-msg { font-size: 0.82rem; color: #6a3a4a; max-width: 420px; line-height: 1.9; }
+    .death-msg em { color: var(--red); font-style: normal; }
+    .death-level { font-family: var(--display); font-size: 1rem; color: var(--muted); letter-spacing: 0.1em; }
+    .death-btns { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; }
+
+    /* ── LEADERBOARD SCREEN ── */
+    #lb-screen { gap: 1.5rem; }
+    .lb-title {
+      font-family: var(--display); font-weight: 900;
+      font-size: clamp(1.5rem, 4vw, 2.5rem);
+      color: var(--yellow); letter-spacing: -0.02em;
+    }
+    .lb-table { width: min(500px, 92vw); border-collapse: collapse; }
+    .lb-table th {
+      font-size: 0.65rem; color: var(--muted); letter-spacing: 0.2em;
+      padding: 0.4rem 0.8rem; border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    .lb-table th:last-child, .lb-table td:last-child { text-align: right; }
+    .lb-table td {
+      font-size: 0.78rem; padding: 0.55rem 0.8rem;
+      border-bottom: 1px solid rgba(15,25,35,0.5);
+      color: var(--text);
+    }
+    .lb-table tr:first-child td { color: var(--yellow); }
+    .lb-table tr:nth-child(2) td { color: #94a3b8; }
+    .lb-table tr:nth-child(3) td { color: #b87333; }
+    .lb-rank { color: var(--muted); font-size: 0.7rem; }
+    .lb-you { background: rgba(0,255,136,0.04); }
+    .lb-you td { color: var(--accent) !important; }
+    .lb-empty { font-size: 0.78rem; color: var(--muted); padding: 1.5rem; }
+    .lb-name-input {
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--accent); font-family: var(--mono); font-size: 1rem;
+      padding: 0.6rem 1rem; text-align: center; width: 220px; outline: none;
+      letter-spacing: 0.1em; caret-color: var(--accent);
+    }
+    .lb-name-input:focus { border-color: var(--accent2); }
+    .lb-save-row { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
+    .lb-save-label { font-size: 0.7rem; color: var(--muted); letter-spacing: 0.15em; }
+
+    /* ── SAVE BANNER ── */
+    #save-banner {
+      position: fixed; bottom: 3.5rem; left: 50%; transform: translateX(-50%);
+      background: rgba(0,255,136,0.1); border: 1px solid var(--accent2);
+      padding: 0.5rem 1.5rem; font-size: 0.72rem; color: var(--accent);
+      letter-spacing: 0.15em; z-index: 600; display: none;
+      animation: bannerIn 0.3s ease;
+      white-space: nowrap;
+    }
+    @keyframes bannerIn { from { opacity:0; transform: translateX(-50%) translateY(8px); } to { opacity:1; transform: translateX(-50%) translateY(0); } }
+
+    /* ── CONTINUE BADGE on intro ── */
+    #continue-badge {
+      border: 1px solid var(--accent2);
+      background: rgba(0,255,136,0.04);
+      padding: 0.6rem 1.2rem;
+      font-size: 0.72rem; color: var(--accent2);
+      letter-spacing: 0.1em; display: none;
+      cursor: pointer; transition: background 0.2s;
+    }
+    #continue-badge:hover { background: rgba(0,255,136,0.1); }
+
+    /* ── MOBILE ADAPTATIONS ── */
+    @media (max-width: 600px) {
+      .hack-title { font-size: clamp(1.1rem, 5vw, 1.6rem); }
+      .hack-subtitle { font-size: 0.74rem; line-height: 1.8; }
+      .lore-text { font-size: 0.75rem; max-width: 100%; }
+      .code-input { font-size: 1.1rem; width: 200px; padding: 0.7rem 1rem; }
+      .ghost-logo { font-size: clamp(2.8rem, 18vw, 5rem); }
+      .mission-brief { padding: 1rem 1.2rem; max-width: 100%; }
+      .mission-brief p { font-size: 0.76rem; }
+      .win-stats { gap: 1.2rem; }
+      .win-stat-val { font-size: 1.5rem; }
+      .morse-legend { grid-template-columns: repeat(3, 1fr); font-size: 0.62rem; }
+      .seq-grid { grid-template-columns: repeat(4, 56px); gap: 6px; }
+      .seq-cell { width: 56px; height: 56px; font-size: 1rem; }
+      .terminal { font-size: 0.72rem; }
+      .t-body { min-height: 120px; max-height: 160px; }
+      #draw-canvas { width: 220px !important; height: 220px !important; }
+      .idle-bar-wrap { width: 260px; }
+      .key { padding: 0.35rem 0.5rem; font-size: 0.7rem; min-width: 30px; }
+      #hud { padding: 0.6rem 1rem; font-size: 0.65rem; }
+      .screen { padding: 1rem; gap: 1rem !important; }
+      .level-screen { gap: 1rem; padding-top: 4rem; }
+      .death-btns { flex-direction: column; align-items: center; }
+      /* Touch hint для мобилки на уровне 2 */
+      #touch-hint { display: block !important; }
+    }
+    #touch-hint { display: none; font-size: 0.72rem; color: var(--muted); letter-spacing: 0.1em; }
+
+    /* Mobile tap zone для escape-btn */
+    @media (hover: none) {
+      #escape-btn { min-width: 80px; min-height: 50px; font-size: 0.85rem; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="game-container">
+
+  <!-- HUD -->
+  <div id="hud">
+    <span id="hud-left">GHOST // LVL 1</span>
+    <span id="hud-center">—</span>
+    <span id="hud-right">попыток: <span id="hud-attempts">0</span></span>
+  </div>
+  <div id="progress-bar-wrap"><div id="progress-bar"></div></div>
+
+  <!-- ══════ INTRO ══════ -->
+  <div class="screen active" id="intro-screen">
+    <div class="ghost-logo">GHOST</div>
+    <div style="font-size:0.7rem;letter-spacing:0.35em;color:var(--muted)">PROTOCOL 7 // CLASSIFIED</div>
+    <div class="mission-brief">
+      <p>
+        Ты — <strong>хакер</strong>. Позывной: GHOST.<br/>
+        Система NEXUS заперла тебя внутри.<br/>
+        Её защита — не пароли. Её защита — <strong>твоё внимание</strong>.<br/>
+        Смотри не только на экран.<br/>
+        Смотри на всё <strong>вокруг</strong> экрана.
+      </p>
+    </div>
+    <button class="btn-large" onclick="startGame()">НАЧАТЬ ВЗЛОМ</button>
+    <div id="continue-badge" onclick="continueGame()">▶ ПРОДОЛЖИТЬ (уровень <span id="continue-lvl">?</span>)</div>
+  </div>
+
+  <!-- ══════ LVL 1: Title flashes ══════ -->
+  <div class="screen" id="s1">
+    <div class="lore-text"><em>NEXUS-01:</em> «Первый рубеж — идентификатор сессии. Он у тебя перед глазами. Буквально.»</div>
+    <div class="hack-title">ПЕРЕХВАТИ СИГНАЛ</div>
+    <div class="hack-subtitle">Система транслирует токен в заголовке вкладки.<br/>Он мелькает — успей прочитать.</div>
+    <div class="answer-col">
+      <input class="code-input" id="i1" type="text" maxlength="4" placeholder="····" autocomplete="off"/>
+      <div class="err-msg" id="e1"></div>
+      <button class="btn-primary" onclick="check(1)">ПОДТВЕРДИТЬ</button>
+    </div>
+  </div>
+
+  <!-- ══════ LVL 2: Escaping button ══════ -->
+  <div class="screen" id="s2">
+    <div class="lore-text"><em>NEXUS-02:</em> «Кнопка аварийного отключения. NEXUS не хочет чтобы ты её нажал.»</div>
+    <div class="hack-title">АВАРИЙНОЕ ОТКЛЮЧЕНИЕ</div>
+    <div class="catch-num" id="catch-num">0</div>
+    <div class="catch-lbl">/ 5 НАЖАТИЙ</div>
+    <div class="hack-subtitle" id="s2-sub">NEXUS блокирует кнопку. Лови её.</div>
+    <div id="touch-hint">📱 на мобилке: нажми на кнопку быстро!</div>
+    <button id="escape-btn" onmouseenter="runAway()" onclick="catchBtn()">ОТКЛЮЧИТЬ</button>
+  </div>
+
+  <!-- ══════ LVL 3: Notification ══════ -->
+  <div class="screen" id="s3">
+    <div class="lore-text"><em>NEXUS-03:</em> «Агент внутри системы пришлёт тебе пакет. Один раз. Будь готов.»</div>
+    <div class="hack-title">ВХОДЯЩИЙ ПАКЕТ</div>
+    <div class="hack-subtitle">Жди уведомление от агента.<br/>Код появится — и исчезнет через 10 секунд.</div>
+    <div class="answer-col">
+      <input class="code-input" id="i3" type="text" maxlength="8" placeholder="········" autocomplete="off"/>
+      <div class="err-msg" id="e3"></div>
+      <button class="btn-primary" onclick="check(3)">ПОДТВЕРДИТЬ</button>
+    </div>
+  </div>
+
+  <!-- ══════ LVL 4: Right-click ══════ -->
+  <div class="screen" id="s4">
+    <div class="lore-text"><em>NEXUS-04:</em> «Чёрный ход спрятан там, где пользователи не смотрят.»</div>
+    <div class="hack-title">ЧЁРНЫЙ ХОД</div>
+    <div class="hack-subtitle">Хакеры всегда проверяют скрытые меню.<br/>Правый клик. Везде.</div>
+    <div class="answer-col">
+      <input class="code-input" id="i4" type="text" maxlength="10" placeholder="··········" autocomplete="off"/>
+      <div class="err-msg" id="e4"></div>
+      <button class="btn-primary" onclick="check(4)">ПОДТВЕРДИТЬ</button>
+    </div>
+  </div>
+
+  <!-- ══════ LVL 5: Terminal ══════ -->
+  <div class="screen" id="s5">
+    <div class="lore-text"><em>NEXUS-05:</em> «Центральный узел. Только правильная команда откроет проход.»</div>
+    <div class="hack-title">ЦЕНТРАЛЬНЫЙ УЗЕЛ</div>
+    <div class="terminal">
+      <div class="t-bar">
+        <div class="td td-r"></div><div class="td td-y"></div><div class="td td-g"></div>
+        <div class="t-title">GHOST@nexus:~$</div>
+      </div>
+      <div class="t-body" id="t-body">
+        <div class="t-line"><span class="to">NEXUS Terminal v7.0.3 — Unauthorized access detected</span></div>
+        <div class="t-line"><span class="tw">WARNING: All actions are logged.</span></div>
+        <div class="t-line"><span class="tp">$</span> введи 'help' для начала</div>
+      </div>
+      <div class="t-input-row">
+        <span>$</span>
+        <input class="t-inp" id="t-inp" placeholder="команда..." autocomplete="off" onkeydown="handleTerminal(event)"/>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════ LVL 6: Konami / key sequence ══════ -->
+  <div class="screen" id="s6">
+    <div class="lore-text"><em>NEXUS-06:</em> «Старый военный протокол. Последовательность клавиш из засекреченного мануала 1987 года.»</div>
+    <div class="hack-title">ВОЕННЫЙ ПРОТОКОЛ</div>
+    <div class="hack-subtitle">Введи секретную последовательность клавиш.<br/>↑ ↑ ↓ ↓ ← → ← → B A</div>
+    <div class="key-display" id="key-display"></div>
+    <div class="err-msg" id="e6"></div>
+  </div>
+
+  <!-- ══════ LVL 7: Draw circle ══════ -->
+  <div class="screen" id="s7">
+    <div class="lore-text"><em>NEXUS-07:</em> «Биометрический замок. Распознаёт жест. Нарисуй символ обхода.»</div>
+    <div class="hack-title">БИОМЕТРИЯ</div>
+    <div class="hack-subtitle">Нарисуй круг на холсте.<br/>Зажми левую кнопку мыши и веди по кругу.</div>
+    <canvas id="draw-canvas" width="260" height="260"></canvas>
+    <div class="err-msg" id="e7"></div>
+  </div>
+
+  <!-- ══════ LVL 8: Stay still ══════ -->
+  <div class="screen" id="s8">
+    <div class="lore-text"><em>NEXUS-08:</em> «Детектор движения. Малейшее движение мыши — сброс. Система ждёт полной неподвижности.»</div>
+    <div class="hack-title">ЗАМОРОЗКА</div>
+    <div class="hack-subtitle">Не двигай мышь <strong>5 секунд</strong>.<br/>Любое движение — сброс таймера.</div>
+    <div class="idle-timer" id="idle-timer">5.0</div>
+    <div class="idle-bar-wrap"><div id="idle-bar"></div></div>
+    <div id="idle-msg">двигай меньше</div>
+  </div>
+
+  <!-- ══════ LVL 9: Morse in favicon ══════ -->
+  <div class="screen" id="s9">
+    <div class="lore-text"><em>NEXUS-09:</em> «Агент транслирует код азбукой Морзе через иконку вкладки. Смотри в левый угол браузера.»</div>
+    <div class="hack-title">АЗБУКА МОРЗЕ</div>
+    <div class="hack-subtitle">Иконка вкладки мигает: ● = точка, — = тире.<br/>Декодируй и введи букву.</div>
+    <div class="morse-display" id="morse-display">· · ·</div>
+    <div class="morse-legend">
+      <span>A <em>·—</em></span><span>B <em>—···</em></span><span>C <em>—·—·</em></span><span>D <em>—··</em></span>
+      <span>E <em>·</em></span><span>F <em>··—·</em></span><span>G <em>——·</em></span><span>H <em>····</em></span>
+      <span>I <em>··</em></span><span>J <em>·———</em></span><span>K <em>—·—</em></span><span>L <em>·—··</em></span>
+      <span>M <em>——</em></span><span>N <em>—·</em></span><span>O <em>———</em></span><span>P <em>·——·</em></span>
+      <span>R <em>·—·</em></span><span>S <em>···</em></span><span>T <em>—</em></span><span>U <em>··—</em></span>
+    </div>
+    <div class="answer-col">
+      <input class="code-input" id="i9" type="text" maxlength="1" placeholder="·" autocomplete="off" style="width:100px;font-size:2rem;"/>
+      <div class="err-msg" id="e9"></div>
+      <button class="btn-primary" onclick="check(9)">ПОДТВЕРДИТЬ</button>
+    </div>
+  </div>
+
+  <!-- ══════ LVL 10: Memory grid ══════ -->
+  <div class="screen" id="s10">
+    <div class="lore-text"><em>NEXUS-CORE:</em> «Последняя защита. Запомни последовательность. Повтори точно.»</div>
+    <div class="hack-title">ЯДРО СИСТЕМЫ</div>
+    <div class="seq-instruction" id="seq-inst">Наблюдай за последовательностью...</div>
+    <div class="seq-grid" id="seq-grid"></div>
+    <div class="err-msg" id="e10"></div>
+  </div>
+
+  <!-- ══════ WIN ══════ -->
+  <div class="screen" id="win-screen">
+    <div class="win-logo">ВЗЛОМ УДАЛСЯ</div>
+    <div class="lore-text" style="text-align:center;border:none;padding:0">
+      <em>NEXUS пал.</em> Все 10 рубежей пройдены.<br/>
+      Ты — GHOST. Система больше не существует.
+    </div>
+    <div class="win-stats">
+      <div class="win-stat"><div class="win-stat-val" id="w-time">—</div><div class="win-stat-label">ВРЕМЯ</div></div>
+      <div class="win-stat"><div class="win-stat-val" id="w-attempts">—</div><div class="win-stat-label">ПОПЫТОК</div></div>
+    </div>
+    <button class="btn-large" onclick="restartGame()">НОВАЯ МИССИЯ</button>
+  </div>
+
+  <!-- ══════ DEATH SCREEN ══════ -->
+  <div class="screen" id="death-screen">
+    <div class="death-logo">ОБНАРУЖЕН</div>
+    <div class="death-level" id="death-level-txt">Уровень — ?</div>
+    <div class="death-msg" id="death-msg">NEXUS идентифицировал тебя. Миссия провалена.</div>
+    <div class="death-btns">
+      <button class="btn-large" onclick="retryFromDeath()" style="border-color:var(--red);color:var(--red);">ПОВТОРИТЬ УРОВЕНЬ</button>
+      <button class="btn-primary" onclick="restartGame()">НАЧАТЬ СНАЧАЛА</button>
+    </div>
+  </div>
+
+  <!-- ══════ LEADERBOARD ══════ -->
+  <div class="screen" id="lb-screen">
+    <div class="lb-title">🏆 ТОП ХАКЕРОВ</div>
+    <table class="lb-table">
+      <thead>
+        <tr>
+          <th>#</th><th>ПОЗЫВНОЙ</th><th>ВРЕМЯ</th><th>ПОПЫТОК</th>
+        </tr>
+      </thead>
+      <tbody id="lb-tbody"></tbody>
+    </table>
+    <div class="death-btns" style="margin-top:0.5rem">
+      <button class="btn-large" onclick="restartGame()">НОВАЯ МИССИЯ</button>
+      <button class="btn-primary" onclick="showScreen('win-screen')">← НАЗАД</button>
+    </div>
+  </div>
+
+</div><!-- /game-container -->
+
+<!-- Save banner -->
+<div id="save-banner">✓ ПРОГРЕСС СОХРАНЁН</div>
+
+<!-- Fake notification -->
+<div id="fake-notif">
+  <button class="n-close" onclick="closeNotif()">×</button>
+  <div class="n-row"><div class="n-icon">⬡</div><div class="n-app">AGENT_7 · ЗАШИФРОВАНО</div></div>
+  <div class="n-title">Входящий пакет</div>
+  <div class="n-body">Токен доступа: <span id="n-code">——</span><br/>Пакет самоуничтожится через 10с.</div>
+</div>
+
+<!-- Context menu -->
+<div id="ctx-menu">
+  <div class="ctx-item">↩ Назад</div>
+  <div class="ctx-item">↪ Вперёд</div>
+  <div class="ctx-item">⟳ Обновить страницу</div>
+  <div class="ctx-div"></div>
+  <div class="ctx-item">💾 Сохранить как...</div>
+  <div class="ctx-item">🔍 Просмотр кода</div>
+  <div class="ctx-div"></div>
+  <div class="ctx-item ctx-secret" id="ctx-secret" style="display:none" onclick="fillCtx()">
+    🔓 BACKDOOR: <span id="ctx-code">——</span>
+  </div>
+</div>
+
+<!-- Glitch -->
+<div id="glitch-ovl"></div>
+
+<script>
+// ═══════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════
+let level = 0, attempts = 0, startTime = null;
+let titleIv = null, idleIv = null, idleTimer = 5.0, idleMoving = false, idleStarted = false;
+let notifTimeout = null;
+let morseIv = null;
+let seqPhase = 'watch', seqSequence = [], seqUserInput = [], seqStep = 0;
+let drawActive = false, drawPoints = [];
+
+// Session codes
+const C1 = String(Math.floor(1000 + Math.random()*9000));
+const C3 = 'GH' + String(Math.floor(100 + Math.random()*900));
+const C4 = 'BACKDOOR';
+const C9_LETTER = ['E','I','S','T','M','A','N'][Math.floor(Math.random()*7)];
+const MORSE_MAP = {E:'·',I:'··',S:'···',T:'—',M:'——',A:'·—',N:'—·'};
+
+// Konami
+const KONAMI = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
+const KONAMI_LABELS = ['↑','↑','↓','↓','←','→','←','→','B','A'];
+let konamiIdx = 0;
+
+// ═══════════════════════════════════════════
+//  NAVIGATION
+// ═══════════════════════════════════════════
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  const el = document.getElementById(id);
+  if (el) el.classList.add('active');
+}
+
+function glitch(cb) {
+  const o = document.getElementById('glitch-ovl');
+  o.style.transition = 'opacity 0.12s';
+  o.style.opacity = '0.6';
+  setTimeout(() => { if (cb) cb(); o.style.opacity = '0'; }, 180);
+}
+
+function updateHUD() {
+  document.getElementById('hud').style.display = level > 0 && level <= 10 ? 'flex' : 'none';
+  document.getElementById('progress-bar-wrap').style.display = level > 0 ? 'block' : 'none';
+  document.getElementById('hud-left').textContent = `GHOST // LVL ${level}`;
+  document.getElementById('hud-attempts').textContent = attempts;
+  document.getElementById('progress-bar').style.width = (level / 10 * 100) + '%';
+}
+
+function setHint(txt) { document.getElementById('hud-center').textContent = txt; }
+
+function nextLevel() {
+  level++;
+  updateHUD();
+  glitch(() => {
+    const fn = [null,startL1,startL2,startL3,startL4,startL5,startL6,startL7,startL8,startL9,startL10];
+    if (level <= 10) { showScreen('s'+level); fn[level](); }
+    else winGame();
+  });
+}
+
+function startGame() {
+  startTime = Date.now();
+  level = 0;
+  attempts = 0;
+  glitch(() => { nextLevel(); });
+}
+
+function restartGame() {
+  clearTitleLoop(); clearIdleTimer(); clearMorse();
+  level = 0; attempts = 0;
+  glitch(() => { updateHUD(); showScreen('intro-screen'); });
+}
+
+// ═══════════════════════════════════════════
+//  CHECK helper
+// ═══════════════════════════════════════════
+function wrongInput(inputId, errId, msg) {
+  attempts++; updateHUD();
+  const inp = document.getElementById(inputId);
+  const err = document.getElementById(errId);
+  inp.classList.add('wrong');
+  err.textContent = msg;
+  setTimeout(() => { inp.classList.remove('wrong'); inp.value = ''; err.textContent = ''; }, 500);
+}
+
+function correctInput(inputId) {
+  document.getElementById(inputId).classList.add('correct');
+  setHint('✓ ВЗЛОМАНО');
+  setTimeout(nextLevel, 700);
+}
+
+function check(lvl) {
+  const codes = {1:C1, 3:C3.toUpperCase(), 4:C4, 9:C9_LETTER};
+  const inputIds = {1:'i1',3:'i3',4:'i4',9:'i9'};
+  const errIds   = {1:'e1',3:'e3',4:'e4',9:'e9'};
+  const hints    = {1:'смотри на заголовок вкладки', 3:'жди уведомление', 4:'правый клик!', 9:'смотри на иконку вкладки'};
+
+  const val = document.getElementById(inputIds[lvl]).value.trim().toUpperCase();
+  if (val === codes[lvl]) {
+    if (lvl === 4) document.removeEventListener('contextmenu', handleCtx);
+    if (lvl === 3) closeNotif();
+    if (lvl === 9) clearMorse();
+    correctInput(inputIds[lvl]);
+  } else {
+    wrongInput(inputIds[lvl], errIds[lvl], '✗ неверно — ' + hints[lvl]);
+  }
+}
+
+// ═══════════════════════════════════════════
+//  LEVEL 1 — Title bar
+// ═══════════════════════════════════════════
+function startL1() {
+  setHint('смотри на заголовок вкладки');
+  clearTitleLoop();
+  const frames = [
+    () => `GHOST — перехвати токен`,
+    () => `[ ${C1} ] — запомни`,
+    () => `NEXUS: токен активен — ${C1}`,
+    () => `▓ ${C1} ▓ — введи код`,
+    () => `GHOST — что мигает?`,
+    () => `!! ${C1} !! — скоро исчезнет`,
+  ];
+  let i = 0;
+  titleIv = setInterval(() => { document.title = frames[i++ % frames.length](); }, 1100);
+}
+function clearTitleLoop() {
+  if (titleIv) { clearInterval(titleIv); titleIv = null; }
+  document.title = 'GHOST — протокол 7';
+}
+
+// ═══════════════════════════════════════════
+//  LEVEL 2 — Escape button (с системой усталости)
+// ═══════════════════════════════════════════
+let catches = 0;
+let btnMisses = 0;       // сколько раз промахнулся (hover без клика)
+let btnSlowdown = 1.0;   // множитель задержки перемещения (1.0 = быстро, 3.0 = медленно)
+let btnMoveDelay = 0;    // задержка текущего перемещения в мс
+let btnMoveTimeout = null;
+
+function startL2() {
+  catches = 0;
+  btnMisses = 0;
+  btnSlowdown = 1.0;
+  document.getElementById('catch-num').textContent = '0';
+  updateL2Hint();
+  const btn = document.getElementById('escape-btn');
+  btn.style.display = 'block';
+  btn.style.transition = 'left 0.0s, top 0.0s';
+  placeBtn(true);
+}
+
+function getSlowdownDelay() {
+  // После 20 промахов кнопка начинает «уставать» и двигаться медленнее
+  // каждые 5 промахов после 20 — ещё чуть медленнее
+  if (btnMisses < 20) return 0;
+  const extra = Math.floor((btnMisses - 20) / 5);
+  const delay = Math.min(extra * 60, 400); // максимум 400мс задержка
+  return delay;
+}
+
+function placeBtn(instant) {
+  if (level !== 2) return;
+  const btn = document.getElementById('escape-btn');
+  const x = 80 + Math.random() * (window.innerWidth - 240);
+  const y = 80 + Math.random() * (window.innerHeight - 160);
+  const delay = instant ? 0 : getSlowdownDelay();
+
+  if (delay > 0) {
+    // Кнопка «колеблется» перед тем как убежать — видна задержка
+    btn.style.transition = `left ${delay * 0.001}s ease-out, top ${delay * 0.001}s ease-out`;
+  } else {
+    btn.style.transition = 'none';
+  }
+
+  if (btnMoveTimeout) clearTimeout(btnMoveTimeout);
+  btnMoveTimeout = setTimeout(() => {
+    btn.style.left = x + 'px';
+    btn.style.top  = y + 'px';
+  }, delay > 0 ? 80 : 0); // небольшая пауза перед прыжком когда уставшая
+}
+
+function runAway() {
+  if (level !== 2) return;
+  btnMisses++;
+  // Подсказка когда приближается замедление
+  if (btnMisses === 15) setHint('⚠ кнопка нервничает...');
+  else if (btnMisses === 20) setHint('🐢 кнопка устала убегать');
+  else if (btnMisses >= 30) setHint('кнопка совсем выдохлась — лови!');
+  else updateL2Hint();
+  placeBtn(false);
+}
+
+function updateL2Hint() {
+  if (btnMisses < 15) setHint(`лови кнопку 5 раз (поймано: ${catches}/5)`);
+}
+
+function catchBtn() {
+  if (level !== 2) return;
+  catches++;
+  document.getElementById('catch-num').textContent = catches;
+  if (catches >= 5) {
+    if (btnMoveTimeout) clearTimeout(btnMoveTimeout);
+    document.getElementById('escape-btn').style.display = 'none';
+    setHint('✓ ВЗЛОМАНО');
+    setTimeout(nextLevel, 600);
+  } else {
+    // После поимки кнопка снова бодрая на 3 удара
+    btnMisses = Math.max(0, btnMisses - 10);
+    updateL2Hint();
+    placeBtn(false);
+  }
+}
+
+// ═══════════════════════════════════════════
+//  LEVEL 3 — Fake notification
+// ═══════════════════════════════════════════
+function startL3() {
+  setHint('агент выходит на связь...');
+  document.getElementById('n-code').textContent = C3;
+  setTimeout(() => {
+    if (level !== 3) return;
+    const n = document.getElementById('fake-notif');
+    n.style.display = 'block';
+    setHint('прочитай уведомление — справа вверху');
+    notifTimeout = setTimeout(() => {
+      n.style.display = 'none';
+      setHint('пакет уничтожен... ты успел?');
+    }, 10000);
+  }, 3000);
+}
+function closeNotif() {
+  clearTimeout(notifTimeout);
+  document.getElementById('fake-notif').style.display = 'none';
+}
+
+// ═══════════════════════════════════════════
+//  LEVEL 4 — Context menu
+// ═══════════════════════════════════════════
+function startL4() {
+  setHint('правый клик мышью');
+  document.getElementById('ctx-code').textContent = C4;
+  document.addEventListener('contextmenu', handleCtx);
+  document.getElementById('ctx-menu').addEventListener('mouseleave', hideCtx);
+  document.addEventListener('click', hideCtx);
+}
+function handleCtx(e) {
+  if (level !== 4) return;
+  e.preventDefault();
+  const m = document.getElementById('ctx-menu');
+  document.getElementById('ctx-secret').style.display = 'flex';
+  m.style.display = 'block';
+  m.style.left = Math.min(e.clientX, window.innerWidth - 230) + 'px';
+  m.style.top  = Math.min(e.clientY, window.innerHeight - 220) + 'px';
+}
+function hideCtx() { document.getElementById('ctx-menu').style.display = 'none'; }
+function fillCtx() { document.getElementById('i4').value = C4; hideCtx(); }
+
+// ═══════════════════════════════════════════
+//  LEVEL 5 — Terminal
+// ═══════════════════════════════════════════
+const T_CMDS = {
+  help: ['Команды:', '  scan     — сканировать систему', '  probe    — прощупать узел', '  exploit  — использовать уязвимость', '  breach   — ??? (найди сам)'],
+  scan: ['Сканирование...', 'Узлов найдено: 47', 'Уязвимых: 1', 'Узел: NEXUS-CORE-05', 'Статус: частично открыт'],
+  probe: ['Прощупываю NEXUS-CORE-05...', 'Протокол: LEGACY-7', 'Метод входа: прямая команда', 'Подсказка: что делает хакер после взлома?'],
+  exploit: ['Запуск эксплойта...', 'ОШИБКА: недостаточно прав', 'Нужна другая команда.', 'Думай проще. Ты уже внутри.'],
+  breach: ['','█████████████████████','  NEXUS-05: ВЗЛОМАН','  Доступ получен.','  Переход к следующему рубежу...','█████████████████████',''],
+};
+function startL5() {
+  setHint('терминал ждёт команду');
+  setTimeout(() => document.getElementById('t-inp').focus(), 100);
+}
+function addTLine(txt, cls='') {
+  const b = document.getElementById('t-body');
+  const d = document.createElement('div'); d.className = 't-line';
+  const s = document.createElement('span'); s.className = cls; s.textContent = txt;
+  d.appendChild(s); b.appendChild(d); b.scrollTop = b.scrollHeight;
+}
+function handleTerminal(e) {
+  if (e.key !== 'Enter') return;
+  const inp = document.getElementById('t-inp');
+  const cmd = inp.value.trim().toLowerCase(); inp.value = '';
+  addTLine('$ ' + cmd, 'tp');
+  if (T_CMDS[cmd]) {
+    T_CMDS[cmd].forEach(l => addTLine(l, 'to'));
+    if (cmd === 'breach') { setHint('✓ ВЗЛОМАНО'); setTimeout(nextLevel, 1800); }
+  } else {
+    addTLine(`'${cmd}': команда не найдена`, 'te');
+  }
+}
+
+// ═══════════════════════════════════════════
+//  LEVEL 6 — Konami sequence
+// ═══════════════════════════════════════════
+function startL6() {
+  setHint('клавиши: ↑ ↑ ↓ ↓ ← → ← → B A');
+  konamiIdx = 0;
+  renderKonami();
+  document.addEventListener('keydown', konamiHandler);
+}
+function renderKonami() {
+  const d = document.getElementById('key-display'); d.innerHTML = '';
+  KONAMI_LABELS.forEach((lbl, i) => {
+    const k = document.createElement('div'); k.className = 'key';
+    if (i < konamiIdx) k.classList.add('done');
+    else if (i === konamiIdx) k.classList.add('active');
+    k.id = 'k' + i; k.textContent = lbl;
+    d.appendChild(k);
+  });
+}
+function konamiHandler(e) {
+  if (level !== 6) return;
+  if (e.key === KONAMI[konamiIdx]) {
+    konamiIdx++;
+    renderKonami();
+    if (konamiIdx >= KONAMI.length) {
+      document.removeEventListener('keydown', konamiHandler);
+      setHint('✓ ВОЕННЫЙ ПРОТОКОЛ ПРИНЯТ');
+      setTimeout(nextLevel, 800);
+    }
+  } else {
+    // wrong key flash
+    const cur = document.getElementById('k' + konamiIdx);
+    if (cur) { cur.classList.add('wrong-key'); setTimeout(() => cur.classList.remove('wrong-key'), 300); }
+    if (konamiIdx > 0) { konamiIdx = 0; renderKonami(); document.getElementById('e6').textContent = '✗ сброс — начни снова'; setTimeout(() => document.getElementById('e6').textContent = '', 1000); }
+  }
+}
+
+// ═══════════════════════════════════════════
+//  LEVEL 7 — Draw circle
+// ═══════════════════════════════════════════
+function startL7() {
+  setHint('нарисуй круг — зажми и веди');
+  const canvas = document.getElementById('draw-canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 260, 260);
+  ctx.strokeStyle = '#0f1923';
+  ctx.lineWidth = 1;
+  // draw grid
+  for (let i = 0; i <= 260; i += 26) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 260); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(260, i); ctx.stroke();
+  }
+  drawPoints = []; drawActive = false;
+
+  canvas.onmousedown = (e) => { drawActive = true; drawPoints = []; ctx.clearRect(0,0,260,260); ctx.strokeStyle = '#0f1923'; ctx.lineWidth = 1; for (let i=0;i<=260;i+=26){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,260);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(260,i);ctx.stroke();} ctx.beginPath(); ctx.strokeStyle = '#00ff88'; ctx.lineWidth = 2; const r = canvas.getBoundingClientRect(); ctx.moveTo(e.clientX - r.left, e.clientY - r.top); };
+  canvas.onmousemove = (e) => {
+    if (!drawActive) return;
+    const r = canvas.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    drawPoints.push({x, y});
+    ctx.lineTo(x, y); ctx.stroke();
+  };
+  canvas.onmouseup = () => { drawActive = false; analyzeCircle(); };
+  canvas.onmouseleave = () => { if (drawActive) { drawActive = false; analyzeCircle(); } };
+}
+
+function analyzeCircle() {
+  if (drawPoints.length < 20) { document.getElementById('e7').textContent = '✗ слишком мало движений'; return; }
+  const xs = drawPoints.map(p => p.x), ys = drawPoints.map(p => p.y);
+  const cx = xs.reduce((a,b)=>a+b,0)/xs.length, cy = ys.reduce((a,b)=>a+b,0)/ys.length;
+  const radii = drawPoints.map(p => Math.sqrt((p.x-cx)**2 + (p.y-cy)**2));
+  const avgR = radii.reduce((a,b)=>a+b,0)/radii.length;
+  const variance = radii.reduce((a,b)=>a+Math.abs(b-avgR),0)/radii.length;
+  // Check if it's roughly circular (variance < 30% of radius) and covers most of a circle
+  const firstP = drawPoints[0], lastP = drawPoints[drawPoints.length-1];
+  const closeDist = Math.sqrt((firstP.x-lastP.x)**2 + (firstP.y-lastP.y)**2);
+  if (avgR > 40 && variance < avgR * 0.45 && drawPoints.length > 40) {
+    document.getElementById('e7').textContent = '';
+    setHint('✓ БИОМЕТРИЯ ПРИНЯТА');
+    setTimeout(nextLevel, 700);
+  } else {
+    document.getElementById('e7').textContent = '✗ не похоже на круг — попробуй ещё';
+  }
+}
+
+// ═══════════════════════════════════════════
+//  LEVEL 8 — Stay still
+// ═══════════════════════════════════════════
+function startL8() {
+  setHint('не двигай мышь 5 секунд');
+  idleTimer = 5.0; idleMoving = false; idleStarted = true;
+  updateIdleDisplay();
+  document.addEventListener('mousemove', onMouseMoveIdle);
+  idleIv = setInterval(tickIdle, 100);
+}
+function onMouseMoveIdle() { if (!idleStarted) return; idleTimer = 5.0; idleMoving = true; updateIdleDisplay(); setTimeout(() => { idleMoving = false; }, 150); }
+function tickIdle() {
+  if (level !== 8) { clearIdleTimer(); return; }
+  if (!idleMoving) {
+    idleTimer = Math.max(0, idleTimer - 0.1);
+    updateIdleDisplay();
+    if (idleTimer <= 0) {
+      clearIdleTimer();
+      document.removeEventListener('mousemove', onMouseMoveIdle);
+      setHint('✓ ЗАМОРОЗКА ВЫПОЛНЕНА');
+      setTimeout(nextLevel, 600);
+    }
+  }
+}
+function updateIdleDisplay() {
+  document.getElementById('idle-timer').textContent = idleTimer.toFixed(1);
+  document.getElementById('idle-bar').style.width = ((5 - idleTimer) / 5 * 100) + '%';
+  document.getElementById('idle-msg').textContent = idleMoving ? '⚠ движение обнаружено — сброс' : 'держи курсор неподвижно...';
+}
+function clearIdleTimer() { if (idleIv) { clearInterval(idleIv); idleIv = null; } idleStarted = false; }
+
+// ═══════════════════════════════════════════
+//  LEVEL 9 — Morse in title
+// ═══════════════════════════════════════════
+function startL9() {
+  setHint('декодируй азбуку Морзе в заголовке вкладки');
+  const morse = MORSE_MAP[C9_LETTER];
+  document.getElementById('morse-display').textContent = morse.split('').join(' ');
+  let i = 0;
+  const chars = morse.split('');
+  function nextChar() {
+    if (level !== 9) { clearMorse(); return; }
+    const c = chars[i % chars.length];
+    document.title = c === '·' ? '● GHOST' : '— GHOST';
+    i++;
+    morseIv = setTimeout(nextChar, c === '·' ? 400 : 800);
+  }
+  nextChar();
+}
+function clearMorse() {
+  if (morseIv) { clearTimeout(morseIv); morseIv = null; }
+  document.title = 'GHOST — протокол 7';
+}
+
+// ═══════════════════════════════════════════
+//  LEVEL 10 — Memory grid
+// ═══════════════════════════════════════════
+const SYMBOLS = ['⬡','◈','⬟','⬢','◉','⬣','◎','⬠','◇','⬥','◆','⬤','◐','◑','◒','◓'];
+function startL10() {
+  setHint('запомни последовательность');
+  seqSequence = [];
+  seqUserInput = [];
+  seqPhase = 'watch';
+  seqStep = 0;
+  // Build grid
+  const grid = document.getElementById('seq-grid'); grid.innerHTML = '';
+  const syms = [...SYMBOLS].sort(() => Math.random()-0.5).slice(0, 16);
+  syms.forEach((s, i) => {
+    const c = document.createElement('div'); c.className = 'seq-cell'; c.textContent = s;
+    c.dataset.idx = i; c.dataset.sym = s;
+    c.onclick = () => seqCellClick(i, s);
+    grid.appendChild(c);
+  });
+  // Pick 5 random cells as sequence
+  const idxs = [...Array(16).keys()].sort(() => Math.random()-0.5).slice(0, 5);
+  seqSequence = idxs;
+  setTimeout(() => showSeqAnimation(), 800);
+}
+
+let seqAnimIv = null;
+function showSeqAnimation() {
+  document.getElementById('seq-inst').textContent = 'Запомни последовательность...';
+  let step = 0;
+  seqAnimIv = setInterval(() => {
+    // clear all
+    document.querySelectorAll('.seq-cell').forEach(c => c.classList.remove('highlighted'));
+    if (step < seqSequence.length) {
+      const cell = document.querySelector(`.seq-cell[data-idx="${seqSequence[step]}"]`);
+      if (cell) cell.classList.add('highlighted');
+      step++;
+    } else {
+      clearInterval(seqAnimIv);
+      document.querySelectorAll('.seq-cell').forEach(c => c.classList.remove('highlighted'));
+      seqPhase = 'input';
+      seqStep = 0;
+      document.getElementById('seq-inst').textContent = `Повтори последовательность (0/${seqSequence.length})`;
+      setHint('повтори последовательность в том же порядке');
+    }
+  }, 700);
+}
+
+function seqCellClick(idx, sym) {
+  if (seqPhase !== 'input' || level !== 10) return;
+  const cell = document.querySelector(`.seq-cell[data-idx="${idx}"]`);
+  if (seqSequence[seqStep] === idx) {
+    cell.classList.add('correct-sel');
+    seqStep++;
+    document.getElementById('seq-inst').textContent = `Повтори последовательность (${seqStep}/${seqSequence.length})`;
+    if (seqStep >= seqSequence.length) {
+      setHint('✓ ЯДРО ВЗЛОМАНО');
+      setTimeout(nextLevel, 800);
+    }
+  } else {
+    cell.classList.add('wrong-sel');
+    attempts++; updateHUD();
+    document.getElementById('e10').textContent = '✗ неверно — смотри снова';
+    setTimeout(() => {
+      document.querySelectorAll('.seq-cell').forEach(c => { c.classList.remove('correct-sel','wrong-sel','highlighted'); });
+      document.getElementById('e10').textContent = '';
+      seqPhase = 'watch'; seqStep = 0;
+      setTimeout(showSeqAnimation, 500);
+    }, 600);
+  }
+}
+
+// ═══════════════════════════════════════════
+//  WIN
+// ═══════════════════════════════════════════
+function winGame() {
+  clearTitleLoop(); clearIdleTimer(); clearMorse();
+  document.title = 'GHOST — МИССИЯ ВЫПОЛНЕНА';
+  document.getElementById('hud').style.display = 'none';
+  document.getElementById('progress-bar-wrap').style.display = 'none';
+  const e = Math.floor((Date.now() - startTime) / 1000);
+  const m = Math.floor(e / 60), s = e % 60;
+  document.getElementById('w-time').textContent = (m > 0 ? m + 'м ' : '') + s + 'с';
+  document.getElementById('w-attempts').textContent = attempts;
+  glitch(() => showScreen('win-screen'));
+}
+
+// ═══════════════════════════════════════════
+//  GLOBAL KEYBOARD
+// ═══════════════════════════════════════════
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    if (level === 1) check(1);
+    else if (level === 3) check(3);
+    else if (level === 4) check(4);
+    else if (level === 9) check(9);
+  }
+});
+
+// ═══════════════════════════════════════════
+//  CURSOR TRAIL
+// ═══════════════════════════════════════════
+document.addEventListener('mousemove', e => {
+  const t = document.createElement('div'); t.className = 'ct';
+  t.style.left = e.clientX + 'px'; t.style.top = e.clientY + 'px';
+  document.body.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, 80);
+});
+
+// ═══════════════════════════════════════════
+//  SAVE / LOAD PROGRESS  (localStorage)
+// ═══════════════════════════════════════════
+const SAVE_KEY = 'ghost_progress';
+const LB_KEY   = 'ghost_leaderboard';
+
+function saveProgress() {
+  try {
+    const data = { level, attempts, startTime, ts: Date.now() };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    showSaveBanner();
+  } catch(e) {}
+}
+
+function loadProgress() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    // Сохранение живёт 24 часа
+    if (Date.now() - d.ts > 86400000) { localStorage.removeItem(SAVE_KEY); return null; }
+    return d;
+  } catch(e) { return null; }
+}
+
+function clearSave() {
+  try { localStorage.removeItem(SAVE_KEY); } catch(e) {}
+}
+
+function showSaveBanner() {
+  const b = document.getElementById('save-banner');
+  b.style.display = 'block';
+  setTimeout(() => { b.style.display = 'none'; }, 2000);
+}
+
+function continueGame() {
+  const d = loadProgress();
+  if (!d) return;
+  startTime = d.startTime;
+  attempts  = d.attempts;
+  level     = d.level - 1; // nextLevel увеличит на 1
+  startAmbientMusic();
+  nextLevel();
+}
+
+function checkContinueBadge() {
+  const d = loadProgress();
+  if (d && d.level > 1 && d.level <= 10) {
+    document.getElementById('continue-badge').style.display = 'block';
+    document.getElementById('continue-lvl').textContent = d.level;
+  }
+}
+
+// ═══════════════════════════════════════════
+//  LEADERBOARD  (localStorage)
+// ═══════════════════════════════════════════
+function getLB() {
+  try { return JSON.parse(localStorage.getItem(LB_KEY)) || []; } catch(e) { return []; }
+}
+
+function saveLBEntry(name, timeMs, att) {
+  const lb = getLB();
+  lb.push({ name: name.trim().toUpperCase().slice(0,12) || 'GHOST', time: timeMs, attempts: att, ts: Date.now() });
+  lb.sort((a,b) => a.time - b.time);
+  const top = lb.slice(0, 10);
+  try { localStorage.setItem(LB_KEY, JSON.stringify(top)); } catch(e) {}
+  return top;
+}
+
+function renderLB(highlightName) {
+  const lb = getLB();
+  const tbody = document.getElementById('lb-tbody');
+  tbody.innerHTML = '';
+  if (!lb.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="lb-empty">Таблица пуста — будь первым!</td></tr>';
+    return;
+  }
+  lb.forEach((e, i) => {
+    const m = Math.floor(e.time / 60000), s = Math.floor((e.time % 60000) / 1000);
+    const timeStr = (m > 0 ? m + 'м ' : '') + s + 'с';
+    const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '';
+    const isYou = highlightName && e.name === highlightName.toUpperCase().slice(0,12);
+    const tr = document.createElement('tr');
+    if (isYou) tr.className = 'lb-you';
+    tr.innerHTML = `<td class="lb-rank">${medal || (i+1)}</td><td>${e.name}</td><td>${timeStr}</td><td>${e.attempts}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// ═══════════════════════════════════════════
+//  DEATH SYSTEM
+// ═══════════════════════════════════════════
+const DEATH_MESSAGES = {
+  1: 'Токен перехвачен NEXUS. Тебя засекли на первом рубеже.',
+  2: 'Кнопка ушла. NEXUS успел запереть аварийный выход.',
+  3: 'Пакет не получен. Агент 7 скомпрометирован.',
+  4: 'Чёрный ход заблокирован. NEXUS успел залатать дыру.',
+  5: 'Терминал перехвачен. Все команды под контролем врага.',
+  6: 'Военный протокол не принят. Слишком много ошибок.',
+  7: 'Биометрия не совпала. Система отвергла твой жест.',
+  8: 'Детектор движения сработал. Ты слишком нервничаешь.',
+  9: 'Морзе-сигнал потерян. Агент 9 молчит.',
+  10: 'Ядро не взломано. NEXUS восстановил последнюю защиту.',
+};
+
+let deathLevel = 0;
+
+function triggerDeath(lvl) {
+  deathLevel = lvl || level;
+  stopAmbientMusic();
+  sfx('wrong');
+  // Красная глитч-вспышка
+  const o = document.getElementById('glitch-ovl');
+  o.style.background = 'var(--red)';
+  o.style.transition = 'opacity 0.1s';
+  o.style.opacity = '0.5';
+  setTimeout(() => {
+    o.style.opacity = '0';
+    o.style.background = 'var(--accent)';
+    document.getElementById('death-level-txt').textContent = `Уровень ${deathLevel} / 10`;
+    document.getElementById('death-msg').textContent = DEATH_MESSAGES[deathLevel] || 'NEXUS поймал тебя.';
+    showScreen('death-screen');
+    document.getElementById('hud').style.display = 'none';
+    document.getElementById('progress-bar-wrap').style.display = 'none';
+  }, 300);
+}
+
+function retryFromDeath() {
+  level = deathLevel - 1;
+  glitch(() => {
+    document.getElementById('hud').style.display = 'flex';
+    document.getElementById('progress-bar-wrap').style.display = 'block';
+    startAmbientMusic();
+    nextLevel();
+  });
+}
+
+// ═══════════════════════════════════════════
+//  MOBILE — touch support для level 2
+// ═══════════════════════════════════════════
+function initMobileTouch() {
+  const btn = document.getElementById('escape-btn');
+  // На touch-устройствах кнопка перемещается по тапу рядом
+  btn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    catchBtn();
+  }, { passive: false });
+  // Убираем hover-эффект убегания на touch (он всё равно не работает)
+  if ('ontouchstart' in window) {
+    btn.onmouseenter = null;
+    // Вместо этого кнопка перемещается каждые N мс
+    // управляется через startL2
+  }
+}
+
+// ── Patch winGame для сохранения в лидерборд ──────────
+// (переопределяется ниже в аудио-секции, поэтому ставим флаг)
+let _winProcessed = false;
+
+// ── AUTO-SAVE каждый уровень ──────────────
+const _origNextLevel = nextLevel;
+window.nextLevel = function() {
+  // сохраняем ПЕРЕД переходом (level ещё текущий)
+  if (level > 0 && level <= 10) saveProgress();
+  _origNextLevel();
+};
+
+// ── Инициализация при загрузке ────────────
+window.addEventListener('DOMContentLoaded', () => {
+  checkContinueBadge();
+  initMobileTouch();
+  // Мобильный таймер для кнопки-беглеца
+  if ('ontouchstart' in window) {
+    setInterval(() => { if (level === 2) placeBtn(false); }, 2000);
+  }
+});
+
+
+let AC = null, masterGain = null, ambientNodes = [], musicPlaying = false;
+let sfxEnabled = true, musicEnabled = true;
+
+function getAC() {
+  if (!AC) {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = AC.createGain();
+    masterGain.gain.value = 0.7;
+    masterGain.connect(AC.destination);
+  }
+  if (AC.state === 'suspended') AC.resume();
+  return AC;
+}
+
+// ── SFX ──────────────────────────────────
+
+function sfx(type) {
+  if (!sfxEnabled) return;
+  try {
+    const ac = getAC();
+    const g = ac.createGain(); g.connect(masterGain);
+    const now = ac.currentTime;
+
+    if (type === 'keyclick') {
+      // Crisp keyboard click
+      const o = ac.createOscillator(); o.connect(g);
+      o.frequency.setValueAtTime(1200, now);
+      o.frequency.exponentialRampToValueAtTime(400, now + 0.04);
+      g.gain.setValueAtTime(0.08, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      o.start(now); o.stop(now + 0.04);
+    }
+    else if (type === 'correct') {
+      // Rising success chime
+      [0, 0.1, 0.2].forEach((delay, i) => {
+        const o = ac.createOscillator(); o.connect(g);
+        const freqs = [523, 659, 784];
+        o.frequency.value = freqs[i];
+        o.type = 'sine';
+        g.gain.setValueAtTime(0.15, now + delay);
+        g.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.25);
+        o.start(now + delay); o.stop(now + delay + 0.25);
+      });
+    }
+    else if (type === 'wrong') {
+      // Low buzz error
+      const o = ac.createOscillator(); o.connect(g);
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(120, now);
+      o.frequency.exponentialRampToValueAtTime(60, now + 0.2);
+      g.gain.setValueAtTime(0.12, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      o.start(now); o.stop(now + 0.2);
+    }
+    else if (type === 'levelup') {
+      // Dramatic level transition sweep
+      const o = ac.createOscillator(); o.connect(g);
+      o.type = 'square';
+      o.frequency.setValueAtTime(200, now);
+      o.frequency.exponentialRampToValueAtTime(800, now + 0.15);
+      o.frequency.exponentialRampToValueAtTime(400, now + 0.3);
+      g.gain.setValueAtTime(0.18, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+      o.start(now); o.stop(now + 0.4);
+      // High ping after
+      const o2 = ac.createOscillator(); o2.connect(g);
+      o2.frequency.value = 1047;
+      o2.type = 'sine';
+      const g2 = ac.createGain(); o2.connect(g2); g2.connect(masterGain);
+      g2.gain.setValueAtTime(0.12, now + 0.35);
+      g2.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+      o2.start(now + 0.35); o2.stop(now + 0.7);
+    }
+    else if (type === 'glitch') {
+      // Glitch noise burst
+      const bufSize = ac.sampleRate * 0.08;
+      const buf = ac.createBuffer(1, bufSize, ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * (i < bufSize * 0.3 ? 1 : 1 - i/bufSize);
+      const src = ac.createBufferSource(); src.buffer = buf;
+      const filter = ac.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = 800; filter.Q.value = 2;
+      src.connect(filter); filter.connect(g);
+      g.gain.setValueAtTime(0.25, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      src.start(now); src.stop(now + 0.08);
+    }
+    else if (type === 'typing') {
+      // Terminal typing click
+      const o = ac.createOscillator(); o.connect(g);
+      o.frequency.value = 800 + Math.random() * 400;
+      g.gain.setValueAtTime(0.04, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+      o.start(now); o.stop(now + 0.025);
+    }
+    else if (type === 'notification') {
+      // Soft two-tone notification
+      [0, 0.12].forEach((delay, i) => {
+        const o = ac.createOscillator(); o.connect(g);
+        o.frequency.value = i === 0 ? 880 : 1047;
+        o.type = 'sine';
+        g.gain.setValueAtTime(0.1, now + delay);
+        g.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.18);
+        o.start(now + delay); o.stop(now + delay + 0.18);
+      });
+    }
+    else if (type === 'win') {
+      // Triumphant fanfare
+      const melody = [523,659,784,1047,784,1047,1175];
+      const timing = [0,0.1,0.2,0.35,0.5,0.6,0.75];
+      melody.forEach((freq, i) => {
+        const o = ac.createOscillator(); o.type = 'square';
+        const og = ac.createGain(); o.connect(og); og.connect(masterGain);
+        o.frequency.value = freq;
+        og.gain.setValueAtTime(0.0, now + timing[i]);
+        og.gain.linearRampToValueAtTime(0.15, now + timing[i] + 0.03);
+        og.gain.exponentialRampToValueAtTime(0.001, now + timing[i] + 0.25);
+        o.start(now + timing[i]); o.stop(now + timing[i] + 0.3);
+      });
+    }
+    else if (type === 'catch') {
+      // Button catch thud
+      const o = ac.createOscillator(); o.connect(g);
+      o.type = 'sine';
+      o.frequency.setValueAtTime(300, now);
+      o.frequency.exponentialRampToValueAtTime(100, now + 0.12);
+      g.gain.setValueAtTime(0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      o.start(now); o.stop(now + 0.12);
+    }
+    else if (type === 'morse_dot') {
+      const o = ac.createOscillator(); o.connect(g);
+      o.frequency.value = 700; o.type = 'sine';
+      g.gain.setValueAtTime(0.12, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      o.start(now); o.stop(now + 0.1);
+    }
+    else if (type === 'morse_dash') {
+      const o = ac.createOscillator(); o.connect(g);
+      o.frequency.value = 500; o.type = 'sine';
+      g.gain.setValueAtTime(0.12, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      o.start(now); o.stop(now + 0.3);
+    }
+    else if (type === 'seq_show') {
+      const o = ac.createOscillator(); o.connect(g);
+      o.frequency.value = 440 + Math.random() * 440;
+      o.type = 'sine';
+      g.gain.setValueAtTime(0.1, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      o.start(now); o.stop(now + 0.18);
+    }
+  } catch(e) {}
+}
+
+// ── AMBIENT MUSIC ─────────────────────────
+// Приятный кинематографический ambient: мягкие пады + пентатоника
+
+function startAmbientMusic() {
+  if (!musicEnabled || musicPlaying) return;
+  try {
+    const ac = getAC();
+    musicPlaying = true;
+    ambientNodes = [];
+
+    // ── Reverb convolver (simulate space) ──
+    const reverbBuf = ac.createBuffer(2, ac.sampleRate * 3, ac.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = reverbBuf.getChannelData(ch);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/d.length, 2.5);
+    }
+    const reverb = ac.createConvolver(); reverb.buffer = reverbBuf;
+    const reverbG = ac.createGain(); reverbG.gain.value = 0.35;
+    reverb.connect(reverbG); reverbG.connect(masterGain);
+    ambientNodes.push(reverb, reverbG);
+
+    // helper: создать мягкий синусоидальный пад
+    function makePad(freq, gainVal, vibRate = 0.05, vibDepth = 1.5) {
+      const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = freq;
+      // Лёгкий вибрато
+      const vib = ac.createOscillator(); vib.frequency.value = vibRate;
+      const vibG = ac.createGain(); vibG.gain.value = vibDepth;
+      vib.connect(vibG); vibG.connect(o.frequency);
+      // Фильтр для мягкости
+      const flt = ac.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = freq * 3; flt.Q.value = 0.5;
+      const g = ac.createGain(); g.gain.value = gainVal;
+      o.connect(flt); flt.connect(g);
+      g.connect(masterGain);   // прямой сигнал
+      g.connect(reverb);       // реверб
+      o.start(); vib.start();
+      ambientNodes.push(o, vib, vibG, flt, g);
+      return g;
+    }
+
+    // ── Основная пентатоника Am: A2-C3-E3-G3-A3 ──
+    // Очень тихие, мягкие, долгие ноты
+    makePad(110.0, 0.045, 0.04, 1.2);  // A2 — основной бас
+    makePad(130.8, 0.020, 0.03, 0.8);  // C3
+    makePad(164.8, 0.018, 0.05, 1.0);  // E3
+    makePad(196.0, 0.014, 0.04, 0.7);  // G3
+    makePad(220.0, 0.022, 0.06, 1.5);  // A3
+
+    // ── Высокий воздушный шиммер A5 ──
+    makePad(880.0, 0.008, 0.08, 3.0);
+
+    // ── Медленный LFO на громкости всего (дыхание) ──
+    const breathLFO = ac.createOscillator(); breathLFO.frequency.value = 0.07;
+    const breathG = ac.createGain(); breathG.gain.value = 0.012;
+    breathLFO.connect(breathG); breathG.connect(masterGain.gain);
+    breathLFO.start(); ambientNodes.push(breathLFO, breathG);
+
+    // ── Редкие случайные ноты пентатоники (арпеджио) ──
+    const pentatonic = [220, 261.6, 329.6, 392, 440, 523.2, 659.2];
+    scheduleArp(ac, pentatonic);
+
+  } catch(e) { console.warn('Audio init failed:', e); musicPlaying = false; }
+}
+
+let arpTimeout = null;
+function scheduleArp(ac, scale) {
+  if (!musicPlaying || !musicEnabled) return;
+  try {
+    const now = ac.currentTime;
+    const freq = scale[Math.floor(Math.random() * scale.length)];
+    const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = freq;
+    const g = ac.createGain();
+    // Мягкая атака и долгий затухание — как капля воды
+    g.gain.setValueAtTime(0.0, now);
+    g.gain.linearRampToValueAtTime(0.055, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.8);
+    // Небольшой реверб
+    const rvBuf = ac.createBuffer(1, ac.sampleRate * 1.5, ac.sampleRate);
+    const rd = rvBuf.getChannelData(0);
+    for (let i = 0; i < rd.length; i++) rd[i] = (Math.random()*2-1) * Math.pow(1-i/rd.length, 3);
+    const rv = ac.createConvolver(); rv.buffer = rvBuf;
+    const rvG = ac.createGain(); rvG.gain.value = 0.3;
+    o.connect(g); g.connect(masterGain); g.connect(rv); rv.connect(rvG); rvG.connect(masterGain);
+    o.start(now); o.stop(now + 1.9);
+  } catch(e) {}
+  // Следующая нота через 1.5–4 секунды — редко и непредсказуемо
+  const nextIn = 1500 + Math.random() * 2500;
+  arpTimeout = setTimeout(() => scheduleArp(ac, scale), nextIn);
+}
+
+// Убираем старый пульс — не нужен
+let pulseTimeout = null;
+function schedulePulse() {}  // заглушка, больше не используется
+
+function stopAmbientMusic() {
+  musicPlaying = false;
+  if (pulseTimeout) { clearTimeout(pulseTimeout); pulseTimeout = null; }
+  if (arpTimeout)   { clearTimeout(arpTimeout);   arpTimeout = null; }
+  ambientNodes.forEach(n => { try { n.stop ? n.stop() : n.disconnect(); } catch(e) {} });
+  ambientNodes = [];
+}
+
+// ── AUDIO CONTROLS UI ────────────────────
+
+function buildAudioControls() {
+  const wrap = document.createElement('div');
+  wrap.id = 'audio-controls';
+  wrap.style.cssText = `
+    position:fixed; bottom:1rem; right:1rem; z-index:500;
+    display:flex; gap:0.5rem; align-items:center;
+  `;
+  wrap.innerHTML = `
+    <button id="btn-music" onclick="toggleMusic()" title="Музыка" style="
+      background:rgba(8,12,18,0.9); border:1px solid #0f1923; color:#00ff88;
+      font-size:0.9rem; padding:0.4rem 0.6rem; cursor:pointer; border-radius:2px;
+      font-family:'Share Tech Mono',monospace; transition:all 0.2s;
+    ">🎵</button>
+    <button id="btn-sfx" onclick="toggleSFX()" title="Звуки" style="
+      background:rgba(8,12,18,0.9); border:1px solid #0f1923; color:#00ff88;
+      font-size:0.9rem; padding:0.4rem 0.6rem; cursor:pointer; border-radius:2px;
+      font-family:'Share Tech Mono',monospace; transition:all 0.2s;
+    ">🔊</button>
+  `;
+  document.body.appendChild(wrap);
+}
+
+function toggleMusic() {
+  musicEnabled = !musicEnabled;
+  const btn = document.getElementById('btn-music');
+  if (musicEnabled) { startAmbientMusic(); btn.style.opacity = '1'; btn.textContent = '🎵'; }
+  else { stopAmbientMusic(); btn.style.opacity = '0.35'; btn.textContent = '🔇'; }
+  sfx('keyclick');
+}
+function toggleSFX() {
+  sfxEnabled = !sfxEnabled;
+  const btn = document.getElementById('btn-sfx');
+  btn.style.opacity = sfxEnabled ? '1' : '0.35';
+  btn.textContent = sfxEnabled ? '🔊' : '🔈';
+  if (sfxEnabled) sfx('keyclick');
+}
+
+// ── HOOK SOUNDS INTO GAME EVENTS ─────────
+
+// Patch glitch transition to play sound
+const _origGlitch = glitch;
+window.glitch = function(cb) {
+  sfx('glitch');
+  _origGlitch(cb);
+};
+
+// Patch correctInput
+const _origCorrect = correctInput;
+window.correctInput = function(inputId) {
+  sfx('correct');
+  _origCorrect(inputId);
+};
+
+// Patch wrongInput
+const _origWrong = wrongInput;
+window.wrongInput = function(inputId, errId, msg) {
+  sfx('wrong');
+  _origWrong(inputId, errId, msg);
+};
+
+// Patch nextLevel
+const _origNext = nextLevel;
+window.nextLevel = function() {
+  sfx('levelup');
+  _origNext();
+};
+
+// Patch startGame — start music on first interaction
+const _origStart = startGame;
+window.startGame = function() {
+  startAmbientMusic();
+  _origStart();
+};
+
+// Patch winGame
+const _origWin = winGame;
+window.winGame = function() {
+  stopAmbientMusic();
+  setTimeout(() => sfx('win'), 200);
+  clearSave(); // чистим сохранение — миссия выполнена
+  _origWin();
+  // После победного экрана — форма имени для лидерборда
+  const elapsed = Date.now() - startTime;
+  setTimeout(() => {
+    if (_winProcessed) return; _winProcessed = true;
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:0.6rem;margin-top:0.5rem;';
+    wrap.innerHTML = `
+      <div class="lb-save-label">СОХРАНИТЬ РЕЗУЛЬТАТ</div>
+      <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;justify-content:center;">
+        <input class="lb-name-input" id="lb-name-inp" maxlength="12" placeholder="ПОЗЫВНОЙ" autocomplete="off"/>
+        <button class="btn-primary" onclick="submitScore()">ЗАПИСАТЬ</button>
+      </div>
+      <button class="btn-primary" style="font-size:0.7rem;opacity:0.6;" onclick="showLeaderboard()">ТАБЛИЦА ЛИДЕРОВ</button>
+    `;
+    document.getElementById('win-screen').appendChild(wrap);
+    window._pendingElapsed = elapsed;
+    _winProcessed = false;
+  }, 800);
+};
+
+// Patch catchBtn
+const _origCatch = catchBtn;
+window.catchBtn = function() {
+  sfx('catch');
+  _origCatch();
+};
+
+// Patch showSeqAnimation — sound per cell highlight
+const _origSeqAnim = showSeqAnimation;
+window.showSeqAnimation = function() {
+  _origSeqAnim();
+};
+
+// Patch seqCellClick
+const _origSeqClick = seqCellClick;
+window.seqCellClick = function(idx, sym) {
+  sfx('seq_show');
+  _origSeqClick(idx, sym);
+};
+
+// Terminal typing sounds
+document.addEventListener('keydown', e => {
+  if (level === 5 && e.key.length === 1) sfx('typing');
+});
+
+// Notification sound
+const _origStartL3 = startL3;
+window.startL3 = function() {
+  _origStartL3();
+  setTimeout(() => { if (level === 3) sfx('notification'); }, 3000);
+};
+
+// Konami key sounds
+const _origKonami = konamiHandler;
+document.removeEventListener('keydown', _origKonami);
+
+// Morse audio — sync beeps with visual
+const _origMorse = startL9;
+window.startL9 = function() {
+  // Override to add beep sounds
+  setHint('декодируй азбуку Морзе в заголовке вкладки');
+  const morse = MORSE_MAP[C9_LETTER];
+  document.getElementById('morse-display').textContent = morse.split('').join(' ');
+  clearMorse();
+  let i = 0;
+  const chars = morse.split('');
+  function nextChar() {
+    if (level !== 9) { clearMorse(); return; }
+    const c = chars[i % chars.length];
+    document.title = c === '·' ? '● GHOST' : '— GHOST';
+    if (c === '·') sfx('morse_dot');
+    else sfx('morse_dash');
+    i++;
+    morseIv = setTimeout(nextChar, c === '·' ? 500 : 900);
+  }
+  nextChar();
+};
+
+// Input keyclick sounds for all code-inputs
+document.querySelectorAll('.code-input').forEach(inp => {
+  inp.addEventListener('keydown', () => sfx('keyclick'));
+});
+
+// ── INIT ──────────────────────────────────
+buildAudioControls();
+// Re-attach konami with sound
+document.addEventListener('keydown', e => {
+  if (level !== 6) return;
+  if (e.key === KONAMI[konamiIdx]) sfx('correct');
+  else if (konamiIdx > 0) sfx('wrong');
+});
+
+// ── Leaderboard helpers ─────────────────
+function submitScore() {
+  const name = (document.getElementById('lb-name-inp')?.value || 'GHOST').trim();
+  saveLBEntry(name, window._pendingElapsed || 0, attempts);
+  sfx('correct');
+  showLeaderboard(name);
+}
+
+function showLeaderboard(highlightName) {
+  renderLB(highlightName);
+  glitch(() => showScreen('lb-screen'));
+}
+
+// ── Patch restartGame to clear save + reset win flag ──
+const _origRestartGame = restartGame;
+window.restartGame = function() {
+  clearSave();
+  _winProcessed = false;
+  // Remove any appended lb form
+  const ws = document.getElementById('win-screen');
+  const extra = ws.querySelectorAll('div:not(.win-logo):not(.win-stats)');
+  extra.forEach(e => { try { if (e.querySelector('.lb-name-input')) e.remove(); } catch(_){} });
+  _origRestartGame();
+  checkContinueBadge();
+};
+</script>
+</body>
+</html>
